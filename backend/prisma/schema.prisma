@@ -1,0 +1,315 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  MERCHANT
+  AGENT
+}
+
+enum TransactionStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+  EXPIRED
+  DISPUTED
+}
+
+enum AgentStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  DEPLETED
+}
+
+enum MerchantStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+model User {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  passwordHash String
+  role         UserRole
+  firstName    String
+  lastName     String
+  phone        String?
+  avatar       String?
+  language     String     @default("en")
+  isVerified   Boolean    @default(false)
+  lastLoginAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  merchant     Merchant?
+  agent        Agent?
+  chatMessages ChatMessage[]
+  notifications Notification[]
+
+  @@map("users")
+}
+
+model Merchant {
+  id              String         @id @default(uuid())
+  userId          String         @unique
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  website         String?
+  description     String?
+  apiKey          String         @unique @default(uuid())
+  apiSecret       String
+  webhookUrl      String?
+  webhookSecret   String?
+  status          MerchantStatus @default(ACTIVE)
+  allowedCountries String[]
+  allowedMethods  String[]
+  minAmount       Decimal        @default(0) @db.Decimal(20, 2)
+  maxAmount       Decimal        @default(1000000) @db.Decimal(20, 2)
+  dailyLimit      Decimal        @default(10000000) @db.Decimal(20, 2)
+  commissionRate  Decimal        @default(0) @db.Decimal(5, 4)
+  logoUrl         String?
+  contactEmail    String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  transactions    Transaction[]
+  commissions     Commission[]
+  webhookLogs     WebhookLog[]
+
+  @@map("merchants")
+}
+
+model Agent {
+  id              String      @id @default(uuid())
+  userId          String      @unique
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  country         String
+  status          AgentStatus @default(ACTIVE)
+  balance         Decimal     @default(0) @db.Decimal(20, 2)
+  totalEarned     Decimal     @default(0) @db.Decimal(20, 2)
+  totalProcessed  Decimal     @default(0) @db.Decimal(20, 2)
+  commissionRate  Decimal     @default(0.07) @db.Decimal(5, 4)
+  performanceScore Decimal    @default(100) @db.Decimal(5, 2)
+  dailyLimit      Decimal     @default(5000000) @db.Decimal(20, 2)
+  dailyProcessed  Decimal     @default(0) @db.Decimal(20, 2)
+  lastResetAt     DateTime    @default(now())
+  isAvailable     Boolean     @default(true)
+  minAmount       Decimal     @default(500) @db.Decimal(20, 2)
+  maxAmount       Decimal     @default(500000) @db.Decimal(20, 2)
+  notes           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  wallets          AgentWallet[]
+  transactions     Transaction[]
+  balanceLogs      AgentBalanceLog[]
+
+  @@map("agents")
+}
+
+model AgentWallet {
+  id             String   @id @default(uuid())
+  agentId        String
+  agent          Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  paymentMethodId String
+  paymentMethod  PaymentMethod @relation(fields: [paymentMethodId], references: [id])
+  accountNumber  String
+  accountName    String
+  instructions   String?
+  isActive       Boolean  @default(true)
+  dailyLimit     Decimal  @default(1000000) @db.Decimal(20, 2)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  transactions   Transaction[]
+
+  @@map("agent_wallets")
+}
+
+model Country {
+  id           String   @id @default(uuid())
+  code         String   @unique
+  name         String
+  nameAr       String
+  nameFr       String
+  currency     String
+  currencyCode String
+  flagEmoji    String
+  isEnabled    Boolean  @default(true)
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  paymentMethods PaymentMethod[]
+
+  @@map("countries")
+}
+
+model PaymentMethod {
+  id           String   @id @default(uuid())
+  countryId    String
+  country      Country  @relation(fields: [countryId], references: [id])
+  name         String
+  nameAr       String
+  nameFr       String
+  code         String   @unique
+  type         String
+  logoUrl      String?
+  instructions String?
+  isEnabled    Boolean  @default(true)
+  minAmount    Decimal  @default(0) @db.Decimal(20, 2)
+  maxAmount    Decimal  @default(1000000) @db.Decimal(20, 2)
+  processingTime String @default("Instant")
+  sortOrder    Int      @default(0)
+  metadata     Json?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  agentWallets AgentWallet[]
+  transactions Transaction[]
+
+  @@map("payment_methods")
+}
+
+model Transaction {
+  id              String            @id @default(uuid())
+  orderId         String            @unique
+  externalOrderId String?
+  merchantId      String
+  merchant        Merchant          @relation(fields: [merchantId], references: [id])
+  agentId         String
+  agent           Agent             @relation(fields: [agentId], references: [id])
+  agentWalletId   String
+  agentWallet     AgentWallet       @relation(fields: [agentWalletId], references: [id])
+  paymentMethodId String
+  paymentMethod   PaymentMethod     @relation(fields: [paymentMethodId], references: [id])
+  playerId        String
+  amount          Decimal           @db.Decimal(20, 2)
+  currency        String            @default("DZD")
+  commissionRate  Decimal           @db.Decimal(5, 4)
+  commissionAmount Decimal          @db.Decimal(20, 2)
+  agentEarning    Decimal           @db.Decimal(20, 2)
+  netAmount       Decimal           @db.Decimal(20, 2)
+  status          TransactionStatus @default(PENDING)
+  country         String
+  screenshotUrl   String?
+  notes           String?
+  confirmedAt     DateTime?
+  rejectedAt      DateTime?
+  expiredAt       DateTime?
+  expiresAt       DateTime
+  webhookSent     Boolean           @default(false)
+  webhookAttempts Int               @default(0)
+  ipAddress       String?
+  userAgent       String?
+  metadata        Json?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  webhookLogs     WebhookLog[]
+
+  @@index([merchantId, status])
+  @@index([agentId, status])
+  @@index([createdAt])
+  @@index([externalOrderId])
+  @@map("transactions")
+}
+
+model Commission {
+  id         String   @id @default(uuid())
+  merchantId String?
+  merchant   Merchant? @relation(fields: [merchantId], references: [id])
+  country    String?
+  paymentMethodCode String?
+  rate       Decimal  @db.Decimal(5, 4)
+  isGlobal   Boolean  @default(false)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("commissions")
+}
+
+model AgentBalanceLog {
+  id          String   @id @default(uuid())
+  agentId     String
+  agent       Agent    @relation(fields: [agentId], references: [id])
+  type        String
+  amount      Decimal  @db.Decimal(20, 2)
+  balanceBefore Decimal @db.Decimal(20, 2)
+  balanceAfter Decimal @db.Decimal(20, 2)
+  reference   String?
+  description String?
+  createdAt   DateTime @default(now())
+
+  @@index([agentId, createdAt])
+  @@map("agent_balance_logs")
+}
+
+model WebhookLog {
+  id            String   @id @default(uuid())
+  merchantId    String
+  merchant      Merchant @relation(fields: [merchantId], references: [id])
+  transactionId String?
+  transaction   Transaction? @relation(fields: [transactionId], references: [id])
+  url           String
+  payload       Json
+  response      Json?
+  statusCode    Int?
+  success       Boolean  @default(false)
+  attempt       Int      @default(1)
+  error         String?
+  createdAt     DateTime @default(now())
+
+  @@map("webhook_logs")
+}
+
+model ChatMessage {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  roomId     String
+  message    String
+  type       String   @default("text")
+  isRead     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([roomId, createdAt])
+  @@map("chat_messages")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  title     String
+  body      String
+  type      String
+  data      Json?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model SystemSetting {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     String
+  type      String   @default("string")
+  group     String   @default("general")
+  label     String
+  updatedAt DateTime @updatedAt
+
+  @@map("system_settings")
+}
